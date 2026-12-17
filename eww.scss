@@ -1,0 +1,59 @@
+// $principale e $secondario vengono dal colore d'accento di COSMIC (scripts/colori.py)
+@import "colori";
+$testo: #D8DEE4;
+$tenue: #8A939C;
+// Colori di stato fissi: non cambiano con il tema
+$avviso: #E8A15C;
+$critico: #E5534B;
+
+* { all: unset; }
+
+window { background-color: transparent; }
+
+.riquadro {
+  font-family: "Open Sans";
+  font-size: 13px;
+  color: $testo;
+  padding: 6px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.ora      { font-weight: 300; font-size: 76px; }
+.secondi  { font-weight: 300; font-size: 22px; color: $principale; margin: 0 0 16px 6px; }
+.data     { font-weight: 300; font-size: 19px; color: $principale; margin-bottom: 14px; }
+
+.riga       { margin-top: 8px; }
+.etichetta  { color: $tenue; font-size: 11px; }
+.valore     { font-size: 13px; }
+
+.barra trough {
+  min-height: 4px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+.barra progress {
+  min-height: 4px;
+  border-radius: 2px;
+  background-color: $principale;
+  transition: all 600ms ease;
+}
+
+.grafico      { color: $principale; margin-top: 2px; }
+.grafico.rete { color: $principale; }
+
+.grafico.scrittura { color: $secondario; }
+.valore.lettura { color: $principale; }
+.valore.scrittura { color: $secondario; }
+.valore.scrittura { margin-left: 10px; }
+
+// Batteria: arancione se scollegata, rossa sotto il 20%
+.batteria.scollegata .valore { color: $avviso; }
+.batteria.scollegata .barra progress { background-color: $avviso; }
+.batteria.bassa .valore { color: $critico; }
+.batteria.bassa .barra progress { background-color: $critico; }
+
+// Processore e memoria: arancioni dal 75%, rossi dal 90%
+.alto .valore, .alto .grafico { color: $avviso; }
+.alto .barra progress { background-color: $avviso; }
+.critico .valore, .critico .grafico { color: $critico; }
+.critico .barra progress { background-color: $critico; }

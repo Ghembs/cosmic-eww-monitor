@@ -1,0 +1,80 @@
+;; Riquadro sul desktop: orologio e risorse di sistema (COSMIC / Wayland)
+;; Avvio su tutti gli schermi: scripts/apri.sh     Chiusura: eww close-all
+;; Modifiche a questo file o a eww.scss vengono ricaricate da sole.
+
+(defpoll ora  :interval "1s"  "date '+%H:%M'")
+(defpoll sec  :interval "1s"  "date '+%S'")
+(defpoll data :interval "60s" "date '+%A %-d %B'")
+(deflisten disco :initial '{"lettura": 0, "scrittura": 0, "lettura_t": "0 KB/s", "scrittura_t": "0 KB/s"}' "scripts/disco.sh")
+(defpoll batteria :interval "30s" :initial '{"presente": false, "capacita": 0, "stato": "Unknown"}' "scripts/batteria.sh")
+(deflisten rete :initial '{"giu": 0, "su": 0, "giu_t": "0 KB/s", "su_t": "0 KB/s"}' "scripts/rete.sh")
+
+(defvar stato_batteria '{"Charging": "in carica", "Discharging": "in uso", "Full": "carica", "Not charging": "collegata", "Unknown": ""}')
+
+(defwidget riga [etichetta valore]
+  (box :class "riga" :space-evenly false
+    (label :class "etichetta" :truncate false :text etichetta)
+    (box :hexpand true)
+    (label :class "valore" :truncate false :text valore)))
+
+(defwidget barra [valore]
+  (progress :class "barra" :value valore :orientation "h"))
+
+(defwidget riquadro [?allinea]
+  (box :class "riquadro" :orientation "v" :space-evenly false :spacing 4
+    ;; Orologio: verso il bordo più vicino, al centro se il riquadro sta in mezzo
+    (box :orientation "h" :space-evenly false :halign {allinea ?: "end"}
+      (label :class "ora" :text ora)
+      (label :class "secondi" :valign "end" :text sec))
+    (label :class "data" :halign {allinea ?: "end"} :text data)
+    ;; Processore e memoria: arancioni dal 75%, rossi dal 90%
+    (box :class "${EWW_CPU.avg >= 90 ? 'critico' : EWW_CPU.avg >= 75 ? 'alto' : ''}"
+         :orientation "v" :space-evenly false
+      (riga :etichetta "PROCESSORE"
+            :valore "${round(EWW_CPU.avg, 0)}%  ·  ${EWW_TEMPS?.CORETEMP_PACKAGE_ID_0 ?: EWW_TEMPS?.K10TEMP_TCTL ?: '–'}°C")
+      (graph :class "grafico" :value {EWW_CPU.avg} :time-range "90s" :min 0 :max 100
+             :thickness 2 :line-style "round" :height 40))
+    (box :class "${EWW_RAM.used_mem_perc >= 90 ? 'critico' : EWW_RAM.used_mem_perc >= 75 ? 'alto' : ''}"
+         :orientation "v" :space-evenly false
+      (riga :etichetta "MEMORIA"
+            :valore "${round(EWW_RAM.used_mem / 1073741824, 1)} / ${round(EWW_RAM.total_mem / 1073741824, 0)} GB")
+      (barra :valore {EWW_RAM.used_mem_perc}))
+    ;; Disco: lettura e scrittura
+    (box :class "riga" :space-evenly false
+      (label :class "etichetta" :truncate false :text "DISCO")
+      (box :hexpand true)
+      (label :class "valore lettura" :truncate false :text "L ${disco.lettura_t}")
+      (label :class "valore scrittura" :truncate false :text "S ${disco.scrittura_t}"))
+    (overlay
+      (graph :class "grafico" :value {disco.lettura} :time-range "90s"
+             :dynamic true :thickness 2 :line-style "round" :height 28)
+      (graph :class "grafico scrittura" :value {disco.scrittura} :time-range "90s"
+             :dynamic true :thickness 2 :line-style "round" :height 28))
+    ;; Rete: interfaccia della rotta predefinita (scripts/rete.sh)
+    (box :class "riga" :space-evenly false
+      (label :class "etichetta" :truncate false :text "RETE")
+      (box :hexpand true)
+      (label :class "valore lettura" :truncate false :text "↓ ${rete.giu_t}")
+      (label :class "valore scrittura" :truncate false :text "↑ ${rete.su_t}"))
+    (overlay
+      (graph :class "grafico rete" :value {rete.giu} :time-range "90s"
+             :dynamic true :thickness 2 :line-style "round" :height 28)
+      (graph :class "grafico scrittura" :value {rete.su} :time-range "90s"
+             :dynamic true :thickness 2 :line-style "round" :height 28))
+    ;; Batteria: arancione se scollegata, rossa sotto il 20%
+    (box :class "batteria ${batteria.capacita < 20 ? 'bassa' : batteria.stato == 'Discharging' ? 'scollegata' : ''}"
+         :visible {batteria.presente}
+         :orientation "v" :space-evenly false
+      (riga :etichetta "BATTERIA"
+            :valore "${batteria.capacita}%  ·  ${stato_batteria[batteria.stato] ?: ''}")
+      (barra :valore {batteria.capacita}))))
+
+;; Posizione in pixel dall'angolo in alto a sinistra, calcolata per ogni schermo
+;; da scripts/posizioni.py a partire dalle percentuali salvate da scripts/sposta.sh
+(defwindow riquadro [schermo ?x ?y ?allinea]
+  :monitor schermo
+  :geometry (geometry :x {x ?: "1560px"} :y {y ?: "70px"} :width "320px" :anchor "top left")
+  :stacking "bottom"
+  :exclusive false
+  :focusable false
+  (riquadro :allinea allinea))
