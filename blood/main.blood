@@ -1,0 +1,296 @@
+/// Dati per il riquadro Eww di COSMIC in un solo processo: disco, rete, batteria e colori del tema.
+/// Riunisce disco.sh, rete.sh, batteria.sh e colori.py.
+namespace riquadro_blood
+
+const PAUSA_S: i64 = 2
+const GIRI_BATTERIA: u64 = 15 // 30 secondi
+const GIRI_COLORI: u64 = 2 // 4 secondi
+const RISERVA: str = "E06439" // se il tema non si legge
+
+@derive(Copy, Eq, Show)
+pub struct Coppia { a: u64, b: u64 }
+
+/// Il testo di un file, vuoto se non si legge.
+priv fn leggi(percorso: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(percorso) ?? ""
+}
+
+/// Le parole di una riga, separate da spazi o tabulazioni.
+pub fn parole(riga: str) -> Vec<str> {
+    let pulita = riga.replace("\t", " ")
+    pulita.split(" ").filter { p => !p.is_empty() }
+}
+
+priv fn numero(p: Vec<str>, i: u64) -> u64 {
+    if i >= p.len() { return 0 }
+    std.num.parse_u64(p[i]) ?? 0
+}
+
+// ---- velocità ----
+
+/// Settori letti e scritti dal disco, da /proc/diskstats.
+pub fn settori(testo: str, disco: str) -> Coppia {
+    for riga in testo.lines() {
+        let p = parole(riga)
+        if p.len() > 9 && p[2] == disco { return Coppia { a: numero(p, 5), b: numero(p, 9) } }
+    }
+    Coppia { a: 0, b: 0 }
+}
+
+/// Byte ricevuti e inviati dall'interfaccia, da /proc/net/dev.
+pub fn traffico(testo: str, scheda: str) -> Coppia {
+    for riga in testo.lines() {
+        let p = parole(riga.replace(":", " "))
+        if p.len() > 9 && p[0] == scheda { return Coppia { a: numero(p, 1), b: numero(p, 9) } }
+    }
+    Coppia { a: 0, b: 0 }
+}
+
+/// L'interfaccia della rotta predefinita con la metrica più bassa, da /proc/net/route.
+pub fn scheda_predefinita(testo: str) -> str {
+    let scelta = "wlan0"
+    let migliore = std.u64.MAX
+    for riga in testo.lines() {
+        let p = parole(riga)
+        if p.len() > 7 && p[1] == "00000000" && p[7] == "00000000" && numero(p, 6) < migliore {
+            migliore = numero(p, 6)
+            scelta = p[0].clone()
+        }
+    }
+    scelta
+}
+
+/// La partizione montata su /, da /proc/self/mounts, senza "/dev/".
+pub fn partizione_radice(testo: str) -> str {
+    for riga in testo.lines() {
+        let p = parole(riga)
+        if p.len() > 1 && p[1] == "/" && p[0].starts_with("/dev/") { return p[0].replace("/dev/", "") }
+    }
+    ""
+}
+
+/// Il disco che contiene la partizione; la partizione stessa se non si trova.
+priv fn disco_di(partizione: str) -> str needs { std.sys.Fs } {
+    let dischi = std.sys.Fs.list("/sys/block") ?? []
+    for d in dischi {
+        if std.sys.Fs.exists("/sys/block/${d.name}/$partizione") ?? false { return d.name.clone() }
+    }
+    partizione.clone()
+}
+
+/// KB/s tra due letture; zero se il contatore è ripartito (cambio di rete, sospensione).
+pub fn velocita(prima: u64, ora: u64, byte_per_unita: u64) -> u64 {
+    if ora < prima { return 0 }
+    (ora - prima) * byte_per_unita / (1024 * PAUSA_S.to_u64())
+}
+
+/// "850 KB/s" oppure "1.5 MB/s", arrotondato come printf.
+pub fn testo_velocita(kb: u64) -> str {
+    if kb < 1024 { return "$kb KB/s" }
+    let decimi = kb * 10 / 1024
+    let resto = kb * 10 % 1024
+    if resto > 512 || (resto == 512 && decimi % 2 == 1) { decimi += 1 }
+    "${decimi / 10}.${decimi % 10} MB/s"
+}
+
+/// L'oggetto JSON con due velocità, per esempio {"giu": 3, ..., "giu_t": "3 KB/s", ...}.
+pub fn json_velocita(nome_a: str, nome_b: str, v: Coppia) -> str {
+    let ta = testo_velocita(v.a)
+    let tb = testo_velocita(v.b)
+    "{\"$nome_a\": ${v.a}, \"$nome_b\": ${v.b}, \"${nome_a}_t\": \"$ta\", \"${nome_b}_t\": \"$tb\"}"
+}
+
+// ---- batteria ----
+
+/// La prima batteria trovata, in JSON.
+pub fn batteria() -> str needs { std.sys.Fs } {
+    let base = "/sys/class/power_supply"
+    let voci = std.sys.Fs.list(base) ?? []
+    let nomi: Vec<str> = []
+    for v in voci {
+        if v.name.starts_with("BAT") { nomi.push(v.name.clone()) }
+    }
+    nomi.sort()
+    for n in nomi {
+        let capacita = leggi("$base/$n/capacity").trim()
+        if capacita.is_empty() { continue }
+        let stato = leggi("$base/$n/status").trim()
+        return "{\"presente\": true, \"capacita\": $capacita, \"stato\": \"$stato\"}"
+    }
+    "{\"presente\": false, \"capacita\": 0, \"stato\": \"Unknown\"}"
+}
+
+// ---- colori ----
+
+priv fn cifra(c: u8) -> Option<u64> {
+    if c >= '0' && c <= '9' { return .Some((c - '0').to_u64()) }
+    if c >= 'A' && c <= 'F' { return .Some((c - 'A').to_u64() + 10) }
+    if c >= 'a' && c <= 'f' { return .Some((c - 'a').to_u64() + 10) }
+    .None
+}
+
+priv fn due_cifre(n: u64) -> str {
+    let cifre = "0123456789ABCDEF"
+    let a = n / 16
+    let b = n % 16
+    "${cifre[a..a + 1]}${cifre[b..b + 1]}"
+}
+
+pub fn esadecimale(r: u64, g: u64, b: u64) -> str {
+    "${due_cifre(r)}${due_cifre(g)}${due_cifre(b)}"
+}
+
+/// Le sei cifre dopo base: "#...", in maiuscolo; None se il file è diverso dal previsto.
+pub fn accento_da(testo: str) -> Option<str> {
+    let inizio = testo.find("base:") ?? std.u64.MAX
+    if inizio == std.u64.MAX { return .None }
+    let i = inizio + 5
+    while i < testo.len() && (testo.byte(i) == ' ' || testo.byte(i) == '\n' || testo.byte(i) == '\t') { i += 1 }
+    if i + 8 > testo.len() || testo.byte(i) != '"' || testo.byte(i + 1) != '#' { return .None }
+    let valori: Vec<u64> = []
+    for k in 0..6 {
+        let .Some(v) = cifra(testo.byte(i + 2 + k)) else { return .None }
+        valori.push(v)
+    }
+    .Some(esadecimale(valori[0] * 16 + valori[1], valori[2] * 16 + valori[3], valori[4] * 16 + valori[5]))
+}
+
+priv fn canale(m1: f64, m2: f64, tinta: f64) -> u64 {
+    let h = tinta
+    if h < 0.0 { h += 1.0 }
+    if h >= 1.0 { h -= 1.0 }
+    let v = if h < 1.0 / 6.0 {
+        m1 + (m2 - m1) * h * 6.0
+    } else if h < 0.5 {
+        m2
+    } else if h < 2.0 / 3.0 {
+        m1 + (m2 - m1) * (2.0 / 3.0 - h) * 6.0
+    } else {
+        m1
+    }
+    (v * 255.0 + 0.5).to_u64()
+}
+
+/// Tinta ruotata di 180°, stessa saturazione e luminosità.
+pub fn complementare(esa: str) -> str {
+    let n: Vec<f64> = []
+    for k in 0..3 {
+        let alto = cifra(esa.byte(k * 2)) ?? 0
+        let basso = cifra(esa.byte(k * 2 + 1)) ?? 0
+        n.push((alto * 16 + basso).to_f64() / 255.0)
+    }
+    let r = n[0]
+    let g = n[1]
+    let b = n[2]
+    let massimo = std.num.max(std.num.max(r, g), b)
+    let minimo = std.num.min(std.num.min(r, g), b)
+    let somma = massimo + minimo
+    let delta = massimo - minimo
+    let l = somma / 2.0
+    if delta == 0.0 { return "63D0DF" }
+    let s = if l <= 0.5 { delta / somma } else { delta / (2.0 - somma) }
+    // accento quasi grigio: il complementare sarebbe uguale, si usa un azzurro
+    if s < 0.15 { return "63D0DF" }
+    let h = if r == massimo {
+        (g - b) / delta / 6.0
+    } else if g == massimo {
+        (2.0 + (b - r) / delta) / 6.0
+    } else {
+        (4.0 + (r - g) / delta) / 6.0
+    }
+    h += 0.5
+    if h >= 1.0 { h -= 1.0 }
+    let m2 = if l <= 0.5 { l * (1.0 + s) } else { l + s - l * s }
+    let m1 = 2.0 * l - m2
+    esadecimale(canale(m1, m2, h + 1.0 / 3.0), canale(m1, m2, h), canale(m1, m2, h - 1.0 / 3.0))
+}
+
+/// Il contenuto di _colori.scss per il tema attivo.
+pub fn colori(casa: str) -> str needs { std.sys.Fs } {
+    let base = "$casa/.config/cosmic/com.system76.CosmicTheme"
+    let modo = leggi("$base.Mode/v1/is_dark").trim()
+    // come colori.py: se la modalità non si legge vale il colore di riserva
+    let accento = if modo.is_empty() {
+        RISERVA.clone()
+    } else {
+        let tema = if modo == "false" { "Light" } else { "Dark" }
+        accento_da(leggi("$base.$tema/v2/accent")) ?? RISERVA.clone()
+    }
+    let opposto = complementare(accento)
+    "// Generato da scripts/colori.py dal tema di COSMIC: non modificare a mano\n$$secondario: #$accento;\n$$principale: #$opposto;\n"
+}
+
+/// Riscrive il file solo se i colori sono cambiati: Eww ricarica da solo.
+pub fn aggiorna_colori(casa: str, uscita: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let nuovo = colori(casa)
+    if leggi(uscita) != nuovo { std.sys.write_text(uscita, nuovo)? }
+}
+
+// ---- ciclo ----
+
+/// Stampa una riga JSON ogni 2 secondi. disco_scelto vuoto: il disco che contiene /. giri = 0: senza fine. uscita_colori vuota: niente colori.
+pub fn segui(giri: u64, casa: str, uscita_colori: str, disco_scelto: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let disco = if disco_scelto.is_empty() {
+        disco_di(partizione_radice(leggi("/proc/self/mounts")))
+    } else {
+        disco_scelto.clone()
+    }
+    let scheda = scheda_predefinita(leggi("/proc/net/route"))
+    let d0 = settori(leggi("/proc/diskstats"), disco)
+    let r0 = traffico(leggi("/proc/net/dev"), scheda)
+    let carica = batteria()
+    let giro: u64 = 0
+    while giri == 0 || giro < giri {
+        if !uscita_colori.is_empty() && giro % GIRI_COLORI == 0 { aggiorna_colori(casa, uscita_colori)? }
+        std.sys.Clock.sleep(std.time.seconds(PAUSA_S))
+        giro += 1
+        let d = settori(leggi("/proc/diskstats"), disco)
+        let nuova = scheda_predefinita(leggi("/proc/net/route"))
+        let r = traffico(leggi("/proc/net/dev"), nuova)
+        // cambiata scheda: i contatori vecchi non sono confrontabili
+        if nuova != scheda {
+            r0 = r
+            scheda = nuova
+        }
+        if giro % GIRI_BATTERIA == 0 { carica = batteria() }
+        let vd = Coppia { a: velocita(d0.a, d.a, 512), b: velocita(d0.b, d.b, 512) }
+        let vr = Coppia { a: velocita(r0.a, r.a, 1), b: velocita(r0.b, r.b, 1) }
+        let jd = json_velocita("lettura", "scrittura", vd)
+        let jr = json_velocita("giu", "su", vr)
+        std.sys.Stdio.write_out("{\"disco\": $jd, \"rete\": $jr, \"batteria\": $carica}\n")?
+        d0 = d
+        r0 = r
+    }
+}
+
+/// riquadro_blood [--giri N] [--colori FILE]
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let args = std.os.args()
+    let giri: u64 = 0
+    let uscita = ""
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--giri" && i + 1 < args.len() {
+            giri = numero(args, i + 1)
+            i += 2
+        } else if args[i] == "--colori" && i + 1 < args.len() {
+            uscita = args[i + 1].clone()
+            i += 2
+        } else {
+            std.sys.Stdio.eprintln("uso: riquadro_blood [--giri N] [--colori FILE]")
+            return 2
+        }
+    }
+    let casa = std.sys.Env.var("HOME") ?? ""
+    try {
+        segui(giri, casa, uscita, std.sys.Env.var("DISCO") ?? "")?
+        0
+    } catch {
+        // Eww ha chiuso la pipe: si esce senza rumore
+        std.sys.IoError { kind, .. } if kind is .BrokenPipe => 0,
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("riquadro_blood: errore su $path")
+            1
+        }
+    }
+}

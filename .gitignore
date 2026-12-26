@@ -1,3 +1,6 @@
 # File generati sul singolo sistema
 _colori.scss
 posizione
+# Programma compilato da install.sh (sorgente in blood/)
+bin/
+blood/.blood/

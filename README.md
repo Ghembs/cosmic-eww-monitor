@@ -28,7 +28,10 @@ Resta sullo sfondo, sotto le finestre, e lascia passare i clic.
 - COSMIC, o un altro compositor Wayland che supporti il protocollo layer-shell;
 - [Eww](https://github.com/elkowar/eww) 0.6 (su Arch/CachyOS: `yay -S eww`);
 - `python3` con PyGObject (`python-gobject`);
+- [Blood](https://github.com/anomalyco/blood) 0.0.23 e Clang 16 o successivo, solo per compilare il programma che legge i dati. Su x86-64 serve un processore Intel Haswell, AMD Zen o più recente;
 - il font Open Sans (`ttf-opensans`), facoltativo.
+
+Blood è un linguaggio ancora sperimentale e cambia spesso, quindi la versione è fissata in `blood/package.blood`. Dopo la compilazione non serve più: il riquadro usa solo `bin/riquadro_blood`.
 
 ## Installazione
 
@@ -40,6 +43,7 @@ git clone https://github.com/Ghembs/cosmic-eww-monitor.git ~/.config/eww
 Il repository può stare anche in un'altra cartella. In quel caso `install.sh` crea `~/.config/eww` come collegamento alla cartella. Se `~/.config/eww` esiste già, lo script si ferma senza toccare niente.
 
 `install.sh`:
+- compila `blood/` in `bin/riquadro_blood`;
 - aggiunge il riquadro all'avvio automatico (`~/.config/autostart/eww-riquadro.desktop`);
 - crea il comando `riquadro` in `~/.local/bin`;
 - avvia subito il riquadro.
@@ -74,13 +78,25 @@ La posizione si salva nel file `posizione` e resta valida dopo il riavvio.
 |---|---|
 | `eww.yuck` | struttura del riquadro |
 | `eww.scss` | aspetto; i colori di avviso sono all'inizio |
-| `scripts/apri.sh` | apre il riquadro su ogni schermo; ogni 5 secondi controlla monitor e colori |
-| `scripts/colori.py` | legge l'accento di COSMIC e scrive `_colori.scss` |
+| `scripts/apri.sh` | apre il riquadro su ogni schermo; ogni 5 secondi controlla i monitor |
+| `scripts/colori.py` | genera `_colori.scss` all'avvio; poi lo tiene aggiornato `bin/riquadro_blood` |
 | `scripts/posizioni.py` | trasforma le percentuali in pixel per ogni schermo; contiene le misure del riquadro |
 | `scripts/sposta.sh` | il comando `riquadro` |
-| `scripts/disco.sh`, `rete.sh`, `batteria.sh` | letture di disco, rete e batteria |
+| `bin/riquadro_blood` | programma unico per disco, rete, batteria e colori, compilato da `install.sh` |
+| `blood/` | sorgente e test di `riquadro_blood` |
+| `scripts/disco.sh`, `rete.sh`, `batteria.sh` | versione precedente delle letture, non più usata |
 
-`_colori.scss` e `posizione` sono generati sul singolo sistema e non fanno parte del repository.
+`_colori.scss`, `posizione` e `bin/` sono generati sul singolo sistema e non fanno parte del repository.
+
+## Modificare il programma dei dati
+
+```sh
+cd ~/.config/eww/blood
+blood test
+../install.sh        # ricompila e riavvia il riquadro
+```
+
+`bin/riquadro_blood --giri 3` stampa tre letture nel terminale.
 
 ## Note
 
@@ -104,6 +120,6 @@ A desktop widget for COSMIC, built with Eww. It shows the clock, CPU usage and t
 - Its colours follow the COSMIC accent colour and its complement.
 - Warning colours (orange, red) stay fixed.
 
-Install with `git clone https://github.com/Ghembs/cosmic-eww-monitor.git ~/.config/eww && ~/.config/eww/install.sh` (needs `eww` 0.6 and `python-gobject`). Move it with `riquadro X Y`, where X and Y are percentages from the top-left corner, or with `riquadro su|giu|sinistra|destra [N]`.
+Install with `git clone https://github.com/Ghembs/cosmic-eww-monitor.git ~/.config/eww && ~/.config/eww/install.sh` (needs `eww` 0.6, `python-gobject`, and [Blood](https://github.com/anomalyco/blood) 0.0.23 with Clang 16+ to compile the small data reader). Move it with `riquadro X Y`, where X and Y are percentages from the top-left corner, or with `riquadro su|giu|sinistra|destra [N]`.
 
 Licensed under PolyForm Noncommercial 1.0.0.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installa il riquadro per l'utente corrente: avvio automatico all'accesso e comando "riquadro".
+# Installa il riquadro per l'utente corrente: compila il programma dei dati, avvio automatico all'accesso e comando "riquadro".
 # Uso: ./install.sh            (dalla cartella del repository, ovunque sia)
 #      ./install.sh --rimuovi  (toglie avvio automatico e comando; i file restano)
 set -e
@@ -24,6 +24,26 @@ python3 -c 'import gi; gi.require_version("Gdk", "3.0")' 2>/dev/null || manca="$
 fc-list | grep -qi "open sans" || echo "Avviso: font Open Sans non trovato (su Arch: ttf-opensans), verrà usato un altro font."
 if [ -n "$manca" ]; then
     echo "Mancano:$manca  (su Arch/CachyOS: yay -S$manca)"
+    exit 1
+fi
+
+# Programma dei dati (disco, rete, batteria, colori): da blood/ a bin/
+BLOOD="$(command -v blood || echo "$HOME/.blood/bin/blood")"
+if [ -x "$BLOOD" ]; then
+    echo "Compilo bin/riquadro_blood..."
+    mkdir -p "$QUI/bin"
+    # file nuovo e poi scambio: quello in uso non si può sovrascrivere
+    if ! (cd "$QUI/blood" && "$BLOOD" build -o "$QUI/bin/riquadro_blood.nuovo"); then
+        rm -f "$QUI/bin/riquadro_blood.nuovo"
+        echo "Compilazione non riuscita. Serve Blood 0.0.23: $BLOOD toolchain install 0.0.23"
+        exit 1
+    fi
+    mv -f "$QUI/bin/riquadro_blood.nuovo" "$QUI/bin/riquadro_blood"
+elif [ -x "$QUI/bin/riquadro_blood" ]; then
+    echo "Blood non trovato: uso bin/riquadro_blood già compilato."
+else
+    echo "Manca Blood 0.0.23, che serve a compilare il programma dei dati."
+    echo "Istruzioni: https://github.com/anomalyco/blood#get-started  (poi rilancia install.sh)"
     exit 1
 fi
 

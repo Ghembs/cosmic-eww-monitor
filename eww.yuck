@@ -1,13 +1,12 @@
 ;; Riquadro sul desktop: orologio e risorse di sistema (COSMIC / Wayland)
 ;; Avvio su tutti gli schermi: scripts/apri.sh     Chiusura: eww close-all
+;; Disco, rete, batteria e colori: bin/riquadro_blood (sorgente in blood/, compilato da install.sh)
 ;; Modifiche a questo file o a eww.scss vengono ricaricate da sole.
 
 (defpoll ora  :interval "1s"  "date '+%H:%M'")
 (defpoll sec  :interval "1s"  "date '+%S'")
 (defpoll data :interval "60s" "date '+%A %-d %B'")
-(deflisten disco :initial '{"lettura": 0, "scrittura": 0, "lettura_t": "0 KB/s", "scrittura_t": "0 KB/s"}' "scripts/disco.sh")
-(defpoll batteria :interval "30s" :initial '{"presente": false, "capacita": 0, "stato": "Unknown"}' "scripts/batteria.sh")
-(deflisten rete :initial '{"giu": 0, "su": 0, "giu_t": "0 KB/s", "su_t": "0 KB/s"}' "scripts/rete.sh")
+(deflisten dati :initial '{"disco": {"lettura": 0, "scrittura": 0, "lettura_t": "0 KB/s", "scrittura_t": "0 KB/s"}, "rete": {"giu": 0, "su": 0, "giu_t": "0 KB/s", "su_t": "0 KB/s"}, "batteria": {"presente": false, "capacita": 0, "stato": "Unknown"}}' "bin/riquadro_blood --colori _colori.scss")
 
 (defvar stato_batteria '{"Charging": "in carica", "Discharging": "in uso", "Full": "carica", "Not charging": "collegata", "Unknown": ""}')
 
@@ -43,31 +42,31 @@
     (box :class "riga" :space-evenly false
       (label :class "etichetta" :truncate false :text "DISCO")
       (box :hexpand true)
-      (label :class "valore lettura" :truncate false :text "L ${disco.lettura_t}")
-      (label :class "valore scrittura" :truncate false :text "S ${disco.scrittura_t}"))
+      (label :class "valore lettura" :truncate false :text "L ${dati.disco.lettura_t}")
+      (label :class "valore scrittura" :truncate false :text "S ${dati.disco.scrittura_t}"))
     (overlay
-      (graph :class "grafico" :value {disco.lettura} :time-range "90s"
+      (graph :class "grafico" :value {dati.disco.lettura} :time-range "90s"
              :dynamic true :thickness 2 :line-style "round" :height 28)
-      (graph :class "grafico scrittura" :value {disco.scrittura} :time-range "90s"
+      (graph :class "grafico scrittura" :value {dati.disco.scrittura} :time-range "90s"
              :dynamic true :thickness 2 :line-style "round" :height 28))
-    ;; Rete: interfaccia della rotta predefinita (scripts/rete.sh)
+    ;; Rete: interfaccia della rotta predefinita (bin/riquadro_blood)
     (box :class "riga" :space-evenly false
       (label :class "etichetta" :truncate false :text "RETE")
       (box :hexpand true)
-      (label :class "valore lettura" :truncate false :text "↓ ${rete.giu_t}")
-      (label :class "valore scrittura" :truncate false :text "↑ ${rete.su_t}"))
+      (label :class "valore lettura" :truncate false :text "↓ ${dati.rete.giu_t}")
+      (label :class "valore scrittura" :truncate false :text "↑ ${dati.rete.su_t}"))
     (overlay
-      (graph :class "grafico rete" :value {rete.giu} :time-range "90s"
+      (graph :class "grafico rete" :value {dati.rete.giu} :time-range "90s"
              :dynamic true :thickness 2 :line-style "round" :height 28)
-      (graph :class "grafico scrittura" :value {rete.su} :time-range "90s"
+      (graph :class "grafico scrittura" :value {dati.rete.su} :time-range "90s"
              :dynamic true :thickness 2 :line-style "round" :height 28))
     ;; Batteria: arancione se scollegata, rossa sotto il 20%
-    (box :class "batteria ${batteria.capacita < 20 ? 'bassa' : batteria.stato == 'Discharging' ? 'scollegata' : ''}"
-         :visible {batteria.presente}
+    (box :class "batteria ${dati.batteria.capacita < 20 ? 'bassa' : dati.batteria.stato == 'Discharging' ? 'scollegata' : ''}"
+         :visible {dati.batteria.presente}
          :orientation "v" :space-evenly false
       (riga :etichetta "BATTERIA"
-            :valore "${batteria.capacita}%  ·  ${stato_batteria[batteria.stato] ?: ''}")
-      (barra :valore {batteria.capacita}))))
+            :valore "${dati.batteria.capacita}%  ·  ${stato_batteria[dati.batteria.stato] ?: ''}")
+      (barra :valore {dati.batteria.capacita}))))
 
 ;; Posizione in pixel dall'angolo in alto a sinistra, calcolata per ogni schermo
 ;; da scripts/posizioni.py a partire dalle percentuali salvate da scripts/sposta.sh

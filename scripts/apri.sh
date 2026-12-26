@@ -1,6 +1,6 @@
 #!/bin/sh
 # Apre il riquadro su ogni schermo collegato e lo riapre quando colleghi o scolleghi un monitor.
-# Ogni 5 secondi aggiorna anche i colori se cambi l'accento di COSMIC.
+# I colori li tiene aggiornati bin/riquadro_blood; qui si generano solo all'avvio.
 QUI="$(dirname "$(readlink -f "$0")")"   # cartella degli script
 apri_tutti() {
     PX=99; PY=13   # posizione in percentuale salvata da sposta.sh
@@ -23,7 +23,6 @@ apri_tutti
 prima=$(collegati)
 while :; do
     sleep 5
-    python3 -I "$COLORI"   # riscrive _colori.scss solo se l'accento è cambiato
     ora=$(collegati)
     [ "$ora" != "$prima" ] && { sleep 2; apri_tutti; prima=$ora; }
 done

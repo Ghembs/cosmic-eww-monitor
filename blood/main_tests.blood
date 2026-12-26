@@ -1,0 +1,55 @@
+namespace riquadro_blood
+
+test "velocità in testo, come printf" {
+    assert testo_velocita(0) == "0 KB/s"
+    assert testo_velocita(1023) == "1023 KB/s"
+    assert testo_velocita(1024) == "1.0 MB/s"
+    assert testo_velocita(1536) == "1.5 MB/s"
+    assert testo_velocita(1280) == "1.2 MB/s"
+    assert testo_velocita(2047) == "2.0 MB/s"
+}
+
+test "contatore ripartito" {
+    assert velocita(5000, 10, 1) == 0
+    assert velocita(0, 4096, 1) == 2
+    assert velocita(0, 8, 512) == 2
+}
+
+test "legge i file di /proc" {
+    let disco = "   8  0 sda 1 1 1 1 1 1 1 1\n 259 0 nvme0n1 10 20 300 40 50 60 700 80 0 90\n"
+    assert settori(disco, "nvme0n1") == Coppia { a: 300, b: 700 }
+    assert settori(disco, "manca") == Coppia { a: 0, b: 0 }
+    let rete = " wlan0: 111 2 0 0 0 0 0 0 999 4 0 0 0 0 0 0\n"
+    assert traffico(rete, "wlan0") == Coppia { a: 111, b: 999 }
+    let rotte = "Iface\tDestination\nwlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\neth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\n"
+    assert scheda_predefinita(rotte) == "eth0"
+    assert scheda_predefinita("") == "wlan0"
+    assert partizione_radice("proc /proc proc rw 0 0\n/dev/nvme0n1p3 / btrfs rw 0 0\n") == "nvme0n1p3"
+}
+
+test "accento e complementare" {
+    assert (accento_da("(\n    base: \"#dc7e5eFF\",\n") ?? "") == "DC7E5E"
+    assert accento_da("(\n    base: \"#dc7eZZFF\",\n") is .None
+    assert accento_da("base:") is .None
+    assert complementare("DC7E5E") == "5EBCDC"
+    assert complementare("808080") == "63D0DF"
+}
+
+test "batteria assente e presente" {
+    provide { std.sys.MemFs } {
+        assert batteria() == "{\"presente\": false, \"capacita\": 0, \"stato\": \"Unknown\"}"
+        std.sys.Fs.make_dir_all("/sys/class/power_supply/BAT1")?
+        std.sys.write_text("/sys/class/power_supply/BAT1/capacity", "95\n")?
+        std.sys.write_text("/sys/class/power_supply/BAT1/status", "Not charging\n")?
+        assert batteria() == "{\"presente\": true, \"capacita\": 95, \"stato\": \"Not charging\"}"
+    }
+}
+
+test "un giro completo, senza toccare il sistema" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        segui(1, "/casa", "/colori.scss", "")?
+        let riga = std.sys.Stdio.Capture.stdout_text()?
+        assert riga.starts_with("{\"disco\": {\"lettura\": 0, \"scrittura\": 0, \"lettura_t\": \"0 KB/s\"")
+        assert std.sys.Fs.read_text("/colori.scss")?.contains("$$secondario: #E06439;")
+    }
+}

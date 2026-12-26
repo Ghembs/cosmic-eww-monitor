@@ -1,0 +1,6 @@
+Package {
+    name: "riquadro_blood"
+    version: "0.1.0"
+    entry: "riquadro_blood.main"
+    toolchain: "0.0.23"
+}
